@@ -1,0 +1,13 @@
+# Core scientific & ML stack (compatible with local Python and Google Colab)
+numpy>=1.26.0
+pandas>=2.1.0
+scipy>=1.11.0
+scikit-learn>=1.4.0
+torch>=2.2.0
+gymnasium>=0.29.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
+tqdm>=4.66.0
+kagglehub>=0.2.0
+tensorboard>=2.15.0
+pytest>=8.0.0

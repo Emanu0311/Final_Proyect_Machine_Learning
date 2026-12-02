@@ -1,1 +1,29 @@
-.pdf
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# PDFs, archived reference folder, and large raw datasets
+*.pdf
+Machine_Learning/
+dataSet/
+data/*.npz
+data/*.json
+!data/.gitkeep
+
+# Checkpoints and logs (keep .gitkeep; commit trained artifacts explicitly when tagging v1.0-final)
+checkpoints/*.pt
+!checkpoints/.gitkeep
+runs/*
+!runs/.gitkeep
+
+# OS / IDE
+.DS_Store
+.ipynb_checkpoints/
+.pytest_cache/
+/Machine_Learning
