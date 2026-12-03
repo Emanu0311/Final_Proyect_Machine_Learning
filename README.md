@@ -48,7 +48,8 @@ Final_Proyect_Machine_Learning/
 │   ├── train.py                      # Ciclo de entrenamiento multiagente (T1–T6)
 │   └── evaluate.py                   # Evaluación integral, ablación (--ablation), robustez GAN y figuras
 ├── notebooks/
-│   └── colab_training.ipynb          # Notebook listo para entrenar en Google Colab (GPU T4)
+│   ├── colab_training.ipynb          # Notebook listo para entrenar en Google Colab (GPU T4)
+│   └── demo_live.ipynb               # Notebook de demostración en vivo / video (consulta paso a paso)
 ├── tests/
 │   └── test_multiagent_system.py     # Pruebas unitarias y de integración
 ├── checkpoints/                      # Checkpoints entrenados (`multiagent_best.pt`)
