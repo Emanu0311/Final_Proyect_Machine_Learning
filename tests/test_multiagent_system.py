@@ -133,3 +133,21 @@ def test_t1_baselines_valid_actions() -> None:
         a = baseline.select_action(obs, obs["valid_mask"])
         assert 0 <= a < env.num_candidates
         assert obs["valid_mask"][a] == 1.0
+
+
+def test_condition_based_action_masking() -> None:
+    bundle = _make_synthetic_bundle()
+    # Forzar una condición rara con solo 2 fármacos indicados
+    bundle["train_df"].loc[bundle["train_df"]["condition"] == "Hypertension", "drugName"] = "Drug_0"
+    bundle["train_df"].iloc[0, bundle["train_df"].columns.get_loc("condition")] = "Hypertension"
+    bundle["train_df"].iloc[0, bundle["train_df"].columns.get_loc("drugName")] = "Drug_1"
+    bundle["test_df"].iloc[0, bundle["test_df"].columns.get_loc("condition")] = "Hypertension"
+    bundle["test_df"].iloc[0, bundle["test_df"].columns.get_loc("drugName")] = "Drug_0"
+
+    env = ClinicalTreatmentEnv.from_medical_bundle(bundle, split="test", num_candidates=10, horizon=6)
+    obs, info = env.reset(options={"patient_idx": 0})
+    valid_slots = np.flatnonzero(obs["valid_mask"] > 0.5)
+    assert len(valid_slots) == 2
+    for s in valid_slots:
+        d_id = int(env.cand_drug_indices[s])
+        assert env.cond_drug_valid[info["condition_id"], d_id]

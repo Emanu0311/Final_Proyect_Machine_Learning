@@ -39,6 +39,7 @@ class ClinicalTreatmentEnv(gym.Env):
         drug_adverse_priors: np.ndarray,
         condition_drug_positive_rate: np.ndarray,
         condition_drug_adverse_rate: np.ndarray,
+        condition_drug_valid: np.ndarray | None = None,
         num_candidates: int = 20,
         horizon: int = 6,
         abandon_after_misses: int = 3,
@@ -62,6 +63,11 @@ class ClinicalTreatmentEnv(gym.Env):
         self.drug_adverse_priors = drug_adverse_priors.astype(np.float32)  # (N_drugs,)
         self.cond_pos_rate = condition_drug_positive_rate.astype(np.float32)  # (N_cond, N_drugs)
         self.cond_adv_rate = condition_drug_adverse_rate.astype(np.float32)  # (N_cond, N_drugs)
+        self.cond_drug_valid = (
+            condition_drug_valid.astype(bool)
+            if condition_drug_valid is not None
+            else np.ones_like(self.cond_pos_rate, dtype=bool)
+        )
 
         self.num_samples, self.feature_dim = self.X.shape
         self.num_drugs = int(self.drug_profiles.shape[0])
@@ -96,6 +102,7 @@ class ClinicalTreatmentEnv(gym.Env):
         self.t: int = 0
         self.session_vec: np.ndarray = np.zeros(self.feature_dim, dtype=np.float32)
         self.cand_drug_indices: np.ndarray = np.zeros(self.num_candidates, dtype=np.int32)
+        self.cand_clinical_mask: np.ndarray = np.ones(self.num_candidates, dtype=np.float32)
         self.visited: np.ndarray = np.zeros(self.num_candidates, dtype=np.float32)
         self.recommended_drugs: list[int] = []
         self.hits: int = 0
@@ -209,34 +216,44 @@ class ClinicalTreatmentEnv(gym.Env):
             drug_adverse_priors=drug_adv_priors,
             condition_drug_positive_rate=cond_pos_rate,
             condition_drug_adverse_rate=cond_adv_rate,
+            condition_drug_valid=(cond_drug_cnt > 0),
             num_candidates=num_candidates,
             horizon=horizon,
             seed=seed,
             **kwargs,
         )
 
-    def _build_candidate_pool(self, patient_idx: int) -> np.ndarray:
-        """Construye un pool de M fármacos candidatos incluyendo el fármaco real del paciente."""
+    def _build_candidate_pool(self, patient_idx: int) -> tuple[np.ndarray, np.ndarray]:
+        """Construye pool de M fármacos clínicamente indicados para la condición (Action Masking T6)."""
         true_drug = int(self.drug_ids[patient_idx])
         cond_id = int(self.condition_ids[patient_idx])
 
-        # Mezcla candidatos relevantes de la condición + candidatos exploratorios
-        cond_scores = self.cond_pos_rate[cond_id]
-        top_cond_drugs = np.argsort(cond_scores)[::-1][: max(self.num_candidates, 30)]
+        indicated = np.flatnonzero(self.cond_drug_valid[cond_id])
+        if len(indicated) > 0:
+            order = np.argsort(self.cond_pos_rate[cond_id, indicated])[::-1]
+            indicated_sorted = indicated[order]
+        else:
+            indicated_sorted = np.array([], dtype=np.int32)
 
         pool = [true_drug]
-        for d in top_cond_drugs:
-            if int(d) != true_drug and len(pool) < self.num_candidates - 4:
+        for d in indicated_sorted:
+            if int(d) != true_drug and len(pool) < self.num_candidates:
                 pool.append(int(d))
 
+        n_valid = len(pool)
+        clinical_mask = [1.0] * n_valid
+        # Rellenar slots sobrantes si la condición tiene < M fármacos indicados, pero ENMASCARADOS (0.0)
+        pad_d = 0
         while len(pool) < self.num_candidates:
-            rand_d = int(self._rng.integers(0, self.num_drugs))
-            if rand_d not in pool:
-                pool.append(rand_d)
+            if pad_d not in pool:
+                pool.append(pad_d)
+                clinical_mask.append(0.0)
+            pad_d = (pad_d + 1) % self.num_drugs
 
-        arr = np.array(pool[: self.num_candidates], dtype=np.int32)
-        self._rng.shuffle(arr)
-        return arr
+        perm = self._rng.permutation(self.num_candidates)
+        arr = np.array(pool[: self.num_candidates], dtype=np.int32)[perm]
+        mask = np.array(clinical_mask[: self.num_candidates], dtype=np.float32)[perm]
+        return arr, mask
 
     def _get_obs(self) -> dict[str, np.ndarray]:
         c_idx = self.cand_drug_indices
@@ -272,7 +289,7 @@ class ClinicalTreatmentEnv(gym.Env):
             "cand_features": cand_features,
             "cand_profiles": self.drug_profiles[c_idx].copy(),
             "context_scalars": context_scalars,
-            "valid_mask": (1.0 - self.visited).astype(np.float32),
+            "valid_mask": (self.cand_clinical_mask * (1.0 - self.visited)).astype(np.float32),
         }
 
     def reset(
@@ -291,7 +308,7 @@ class ClinicalTreatmentEnv(gym.Env):
 
         self.t = 0
         self.session_vec = self.X[self.patient_idx].copy()
-        self.cand_drug_indices = self._build_candidate_pool(self.patient_idx)
+        self.cand_drug_indices, self.cand_clinical_mask = self._build_candidate_pool(self.patient_idx)
         self.visited = np.zeros(self.num_candidates, dtype=np.float32)
         self.recommended_drugs = []
         self.hits = 0
@@ -371,7 +388,8 @@ class ClinicalTreatmentEnv(gym.Env):
 
         self.last_reward = float(reward)
         terminated = bool(self.consecutive_misses >= self.abandon_after_misses)
-        truncated = bool(self.t >= self.horizon)
+        no_more_valid = bool((self.cand_clinical_mask * (1.0 - self.visited)).sum() < 0.5)
+        truncated = bool(self.t >= self.horizon or no_more_valid)
 
         info = {
             "hit": hit,
