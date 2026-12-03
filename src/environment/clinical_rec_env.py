@@ -1,15 +1,15 @@
-"""Entorno Multiagente de Recomendación Clínica de Tratamientos (Gymnasium + T6).
+"""Multi-Agent Clinical Treatment Recommendation Environment (Gymnasium + W6).
 
-Adapta la arquitectura secuencial de `MovieLensRecEnv` (Taller 3) al dominio médico
-del UCI ML Drug Review Dataset (Taller 6) para el Equipo 7 (Ecosistema de Recomendación).
+Adapts the sequential architecture of `MovieLensRecEnv` (Workshop 3) to the medical
+domain of the UCI ML Drug Review Dataset (Workshop 6) for Group 7 (Recommendation Ecosystem).
 
-Características clave:
-  - Sin fuga de datos: todos los perfiles de fármacos, priores y similitudes se calculan
-    estrictamente sobre el conjunto de entrenamiento (`train`).
-  - Interacción multiagente: 3 agentes recomendadores compiten/cooperan proponiendo
-    tratamientos candidatos y un Agente Evaluador de Calidad selecciona la recomendación final.
-  - Modelado clínico T6: eficacia terapéutica, riesgo adverso, adherencia del paciente
-    (abandono tras fallos consecutivos) y diversidad terapéutica (anti-burbuja de filtro).
+Key features:
+  - Leakage-free: all drug profiles, priors, and similarities are computed strictly
+    on the training split (`train`).
+  - Multi-agent interaction: 3 recommender agents compete/cooperate by proposing
+    candidate treatments and a Quality Evaluator Agent selects the final recommendation.
+  - Clinical W6 modeling: therapeutic efficacy, adverse risk, patient adherence
+    (abandonment after consecutive misses), and therapeutic diversity (anti-filter-bubble).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import numpy as np
 
 
 class ClinicalTreatmentEnv(gym.Env):
-    """Entorno secuencial multiagente para recomendación de tratamientos médicos."""
+    """Sequential multi-agent environment for medical treatment recommendation."""
 
     metadata = {"render_modes": ["ansi"]}
 
@@ -80,7 +80,7 @@ class ClinicalTreatmentEnv(gym.Env):
         self.diversity_weight = float(diversity_weight)
         self.novelty_weight = float(novelty_weight)
 
-        # Normalizar perfiles para similitud coseno rápida
+        # Normalize profiles for fast cosine similarity
         p_norms = np.linalg.norm(self.X, axis=1, keepdims=True) + 1e-8
         self.X_norm = (self.X / p_norms).astype(np.float32)
         d_norms = np.linalg.norm(self.drug_profiles, axis=1, keepdims=True) + 1e-8
@@ -123,7 +123,7 @@ class ClinicalTreatmentEnv(gym.Env):
         synthetic_y_adverse: np.ndarray | None = None,
         **kwargs: Any,
     ) -> "ClinicalTreatmentEnv":
-        """Construye el entorno calculando estadísticas de fármacos SOLO sobre `train`."""
+        """Build the environment computing drug statistics ONLY on `train`."""
         X_tr = bundle["X_train"]
         y_pos_tr = bundle["y_pos_train"]
         y_adv_tr = bundle["y_adv_train"]
@@ -140,7 +140,7 @@ class ClinicalTreatmentEnv(gym.Env):
         tr_drug_ids = tr_df["drugName"].map(drug_to_id).to_numpy(dtype=np.int32)
         tr_cond_ids = tr_df["condition"].map(cond_to_id).to_numpy(dtype=np.int32)
 
-        # Perfiles promedio 64-D por fármaco (solo train)
+        # Mean 64-D profiles per drug (train only)
         feat_dim = X_tr.shape[1]
         drug_profiles = np.zeros((n_drugs, feat_dim), dtype=np.float32)
         drug_counts = np.bincount(tr_drug_ids, minlength=n_drugs).astype(np.float32)
@@ -156,7 +156,7 @@ class ClinicalTreatmentEnv(gym.Env):
         drug_adv_priors = ((adv_sums + shrink * global_adv) / (drug_counts + shrink)).astype(np.float32)
         drug_popularity = (np.log1p(drug_counts) / max(1.0, float(np.log1p(drug_counts.max())))).astype(np.float32)
 
-        # Matriz condición x fármaco (solo train)
+        # Condition x drug matrix (train only)
         cond_drug_cnt = np.zeros((n_conds, n_drugs), dtype=np.float32)
         cond_drug_pos = np.zeros((n_conds, n_drugs), dtype=np.float32)
         cond_drug_adv = np.zeros((n_conds, n_drugs), dtype=np.float32)
@@ -181,12 +181,12 @@ class ClinicalTreatmentEnv(gym.Env):
             y_adv_use = bundle["y_adv_test"]
             df_use = bundle["test_df"]
         else:
-            raise ValueError(f"Split desconocido '{split}'. Usa 'train', 'val' o 'test'.")
+            raise ValueError(f"Unknown split '{split}'. Use 'train', 'val', or 'test'.")
 
         d_ids = df_use["drugName"].map(lambda d: drug_to_id.get(d, 0)).to_numpy(dtype=np.int32)
         c_ids = df_use["condition"].map(lambda c: cond_to_id.get(c, 0)).to_numpy(dtype=np.int32)
 
-        # Opcional: aumento sintético con GAN (T5) solo en entrenamiento
+        # Optional: synthetic GAN augmentation (W5) during training only
         if split_l == "train" and synthetic_X is not None and len(synthetic_X) > 0:
             n_syn = len(synthetic_X)
             syn_y_adv = (
@@ -224,7 +224,7 @@ class ClinicalTreatmentEnv(gym.Env):
         )
 
     def _build_candidate_pool(self, patient_idx: int) -> tuple[np.ndarray, np.ndarray]:
-        """Construye pool de M fármacos clínicamente indicados para la condición (Action Masking T6)."""
+        """Build a pool of M clinically indicated drugs for the condition (Action Masking W6)."""
         true_drug = int(self.drug_ids[patient_idx])
         cond_id = int(self.condition_ids[patient_idx])
 
@@ -242,7 +242,7 @@ class ClinicalTreatmentEnv(gym.Env):
 
         n_valid = len(pool)
         clinical_mask = [1.0] * n_valid
-        # Rellenar slots sobrantes si la condición tiene < M fármacos indicados, pero ENMASCARADOS (0.0)
+        # Pad remaining slots if the condition has < M indicated drugs, but MASKED (0.0)
         pad_d = 0
         while len(pool) < self.num_candidates:
             if pad_d not in pool:
@@ -328,7 +328,7 @@ class ClinicalTreatmentEnv(gym.Env):
         action: int,
         chosen_agent_idx: int | None = None,
     ) -> tuple[dict[str, np.ndarray], float, bool, bool, dict[str, Any]]:
-        """Ejecuta un paso de recomendación clínica y devuelve la transición."""
+        """Execute one clinical recommendation step and return the transition."""
         slot = int(action)
         cond_id = int(self.condition_ids[self.patient_idx])
         true_drug = int(self.drug_ids[self.patient_idx])
@@ -348,16 +348,16 @@ class ClinicalTreatmentEnv(gym.Env):
             adverse = False
             self.consecutive_misses += 1
         else:
-            # Probabilidad clínica de eficacia y riesgo adverso condicionada al paciente
+            # Patient-conditioned clinical probability of efficacy and adverse risk
             p_pos = float(self.cond_pos_rate[cond_id, drug_id])
             p_adv = float(self.cond_adv_rate[cond_id, drug_id])
 
-            # Si coincide con el fármaco real del registro del paciente, usar etiqueta observada
+            # If matching the actual drug in the patient's record, use observed label
             if drug_id == true_drug:
                 hit = bool(self.y_positive[self.patient_idx] == 1)
                 adverse = bool(self.y_adverse[self.patient_idx] == 1)
             else:
-                # Simulación clínica basada en compatibilidad perfil-fármaco + tasa por condición
+                # Clinical simulation based on profile-drug compatibility + condition rate
                 sim_bonus = float(
                     np.dot(self.X_norm[self.patient_idx], self.drug_profiles_norm[drug_id])
                 )
@@ -379,7 +379,7 @@ class ClinicalTreatmentEnv(gym.Env):
                 reward = 1.0 + novelty_bonus + diversity_bonus
                 self.hits += 1
                 self.consecutive_misses = 0
-                # Actualización tipo Rocchio del estado del paciente hacia tratamientos exitosos
+                # Rocchio-style update of the patient state toward successful treatments
                 self.session_vec = 0.85 * self.session_vec + 0.15 * self.drug_profiles[drug_id]
             else:
                 reward = self.miss_reward

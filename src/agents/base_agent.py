@@ -1,4 +1,4 @@
-"""Clase base y ReplayBuffer compartidos para los agentes RL del ecosistema."""
+"""Shared base class and ReplayBuffer for the ecosystem's RL agents."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import torch.nn as nn
 
 
 class ReplayBuffer:
-    """Buffer circular de repetición de experiencias para agentes DQN (reciclado de Taller 3)."""
+    """Circular experience replay buffer for DQN agents (reused from Workshop 3)."""
 
     def __init__(self, capacity: int, state_dim: int, num_candidates: int) -> None:
         self.capacity = int(capacity)
@@ -70,20 +70,20 @@ class ReplayBuffer:
 
 
 def soft_update(target: nn.Module, online: nn.Module, tau: float) -> None:
-    """Actualización suave de red objetivo: target = tau * online + (1 - tau) * target."""
+    """Soft target network update: target = tau * online + (1 - tau) * target."""
     with torch.no_grad():
         for t_param, o_param in zip(target.parameters(), online.parameters()):
             t_param.data.mul_(1.0 - tau).add_(o_param.data, alpha=tau)
 
 
 class BaseRecommenderAgent(ABC):
-    """Interfaz común para agentes recomendadores (Red Neuronal + RL)."""
+    """Common interface for recommender agents (Neural Network + RL)."""
 
     name: str = "base"
 
     @abstractmethod
     def encode_observation(self, obs: dict[str, np.ndarray]) -> np.ndarray:
-        """Construye el vector de estado específico del agente a partir de `obs`."""
+        """Build the agent-specific state vector from `obs`."""
 
     @abstractmethod
     def act(
@@ -92,20 +92,20 @@ class BaseRecommenderAgent(ABC):
         epsilon: float = 0.0,
         deterministic: bool = False,
     ) -> tuple[int, np.ndarray]:
-        """Devuelve `(accion_slot, scores_por_candidato)`."""
+        """Return `(slot_action, per_candidate_scores)`."""
 
     @abstractmethod
     def store_transition(self, *args: Any, **kwargs: Any) -> None:
-        """Almacena una transición para aprendizaje."""
+        """Store a transition for learning."""
 
     @abstractmethod
     def update(self) -> float | None:
-        """Ejecuta un paso de optimización RL y devuelve la pérdida."""
+        """Run one RL optimization step and return the loss."""
 
     @abstractmethod
     def state_dict(self) -> dict[str, Any]:
-        """Serializa los pesos del agente."""
+        """Serialize agent weights."""
 
     @abstractmethod
     def load_state_dict(self, state: dict[str, Any]) -> None:
-        """Carga los pesos del agente."""
+        """Load agent weights."""

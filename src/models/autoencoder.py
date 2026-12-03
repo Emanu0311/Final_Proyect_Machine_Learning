@@ -1,6 +1,6 @@
-"""Standard Autoencoder (AE) and Variational Autoencoder (VAE) reciclados del Taller 4.
+"""Standard Autoencoder (AE) and Variational Autoencoder (VAE) reused from Workshop 4.
 
-Aprenden representaciones latentes compactas de perfiles de pacientes/tratamientos (64-D -> z_dim).
+Learn compact latent representations of patient/treatment profiles (64-D -> z_dim).
 """
 
 from __future__ import annotations

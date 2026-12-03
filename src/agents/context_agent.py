@@ -1,9 +1,9 @@
-"""Agente 3: Recomendador Consciente del Contexto (MLP Clínico T2 + Actor-Critic T3).
+"""Agent 3: Context-Aware Recommender (Clinical MLP W2 + Actor-Critic W3).
 
-Procesa el vector clínico del paciente (64-D), los escalares de trayectoria
-(adherencia, fallos consecutivos, eventos adversos, diversidad) y las características
-de los candidatos mediante una arquitectura Actor-Critic estocástica con regularización
-de entropía para equilibrar exploración, seguridad clínica y adherencia.
+Processes the patient's 64-D clinical vector, trajectory scalars (adherence,
+consecutive misses, adverse events, diversity), and candidate features through a
+stochastic Actor-Critic architecture with entropy regularization to balance
+exploration, clinical safety, and adherence.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from src.agents.base_agent import BaseRecommenderAgent
 
 
 class ContextActorCriticNet(nn.Module):
-    """Red Actor-Critic compartida por candidato sobre contexto clínico del paciente."""
+    """Candidate-shared Actor-Critic network over patient clinical context."""
 
     def __init__(
         self,
@@ -73,7 +73,7 @@ class ContextActorCriticNet(nn.Module):
 
 
 class ContextAwareRecommenderAgent(BaseRecommenderAgent):
-    """Recomendador consciente del contexto clínico con Actor-Critic (A2C)."""
+    """Clinical context-aware recommender using Actor-Critic (A2C)."""
 
     name = "context_actor_critic"
 

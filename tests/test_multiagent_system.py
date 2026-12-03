@@ -1,4 +1,4 @@
-"""Pruebas unitarias y de integración del Ecosistema Multiagente (Equipo 7)."""
+"""Unit and integration tests for the Multi-Agent Ecosystem (Group 7)."""
 
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def test_environment_and_all_four_agents_step() -> None:
         if term or trunc:
             break
 
-    # Verificar updates de los 4 agentes
+    # Verify updates across all 4 agents
     ag1.update()
     ag2.update()
     loss3 = ag3.update()
@@ -137,7 +137,7 @@ def test_t1_baselines_valid_actions() -> None:
 
 def test_condition_based_action_masking() -> None:
     bundle = _make_synthetic_bundle()
-    # Forzar una condición rara con solo 2 fármacos indicados
+    # Force a rare condition with only 2 indicated drugs
     bundle["train_df"].loc[bundle["train_df"]["condition"] == "Hypertension", "drugName"] = "Drug_0"
     bundle["train_df"].iloc[0, bundle["train_df"].columns.get_loc("condition")] = "Hypertension"
     bundle["train_df"].iloc[0, bundle["train_df"].columns.get_loc("drugName")] = "Drug_1"

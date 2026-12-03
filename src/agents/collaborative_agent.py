@@ -1,8 +1,8 @@
-"""Agente 2: Recomendador Colaborativo Profundo (T2 + Dueling Double DQN T3).
+"""Agent 2: Deep Collaborative Recommender (W2 + Dueling Double DQN W3).
 
-Combina señales de filtrado colaborativo (similitud SVD paciente-fármaco, priores
-farmacológicos y popularidad del Taller 1/2) con una red neuronal de interacción
-colaborativa + Dueling Double DQN (Taller 3).
+Combines collaborative filtering signals (patient-drug SVD similarity, pharmacological
+priors, and popularity from Workshops 1/2) with a collaborative interaction neural
+network + Dueling Double DQN (Workshop 3).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from src.agents.content_agent import SlotScorerDuelingNet
 
 
 class CollaborativeRecommenderAgent(BaseRecommenderAgent):
-    """Recomendador colaborativo con Dueling Double DQN sobre señales CF y priores."""
+    """Collaborative recommender using Dueling Double DQN over CF signals and priors."""
 
     name = "collaborative_cf_dqn"
 
@@ -42,7 +42,7 @@ class CollaborativeRecommenderAgent(BaseRecommenderAgent):
         self.batch_size = int(batch_size)
         self.rng = np.random.default_rng(seed)
 
-        # Por cada candidato: [drug_prior, drug_popularity, svd_similarity, novelty, adverse_prior, visited] -> 6 features
+        # Per candidate: [drug_prior, drug_popularity, svd_similarity, novelty, adverse_prior, visited] -> 6 features
         self.slot_feat_dim = 6
         self.context_dim = 6
         self.state_dim = self.num_candidates * self.slot_feat_dim + self.context_dim

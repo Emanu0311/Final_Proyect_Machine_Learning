@@ -1,7 +1,7 @@
-"""Configuración centralizada, semillas aleatorias e hiperparámetros del Proyecto Final.
+"""Centralized configuration, random seeds, and hyperparameters for the Final Project.
 
-Equipo 7 — Ecosistema de Recomendación Multiagente (Aplicación Médica T6).
-Garantiza reproducibilidad total entre ejecuciones locales y Google Colab.
+Group 7 — Multi-Agent Recommendation Ecosystem (Medical Domain W6).
+Ensures full reproducibility across local runs and Google Colab.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ RUNS_DIR = REPO_ROOT / "runs"
 
 
 def set_global_seed(seed: int = 42, deterministic: bool = True) -> None:
-    """Fija semillas en Python, NumPy y PyTorch para reproducibilidad total."""
+    """Set seeds across Python, NumPy, and PyTorch for full reproducibility."""
     random.seed(seed)
     np.random.seed(seed)
     os.environ["PYTHONHASHSEED"] = str(seed)
@@ -36,7 +36,7 @@ def set_global_seed(seed: int = 42, deterministic: bool = True) -> None:
 
 
 def get_device(prefer_gpu: bool = True) -> torch.device:
-    """Devuelve el dispositivo de cómputo disponible (CUDA si hay GPU, si no CPU)."""
+    """Return the available compute device (CUDA if a GPU is present, otherwise CPU)."""
     if prefer_gpu and torch.cuda.is_available():
         return torch.device("cuda")
     return torch.device("cpu")
@@ -44,9 +44,9 @@ def get_device(prefer_gpu: bool = True) -> torch.device:
 
 @dataclass
 class ProjectConfig:
-    """Hiperparámetros documentados del ecosistema multiagente (T1–T6)."""
+    """Documented hyperparameters for the multi-agent ecosystem (W1–W6)."""
 
-    # Reproducibilidad y datos (T6: UCI Drug Review)
+    # Reproducibility and data (W6: UCI Drug Review)
     seed: int = 42
     val_fraction: float = 0.15
     feature_dim: int = 64
@@ -54,7 +54,7 @@ class ProjectConfig:
     max_train_rows: int | None = None
     max_test_rows: int | None = None
 
-    # Entorno Multiagente (T3 + T6)
+    # Multi-Agent Environment (W3 + W6)
     num_candidates: int = 20
     episode_horizon: int = 6
     abandon_after_misses: int = 3
@@ -66,7 +66,7 @@ class ProjectConfig:
     diversity_weight: float = 0.25
     novelty_weight: float = 0.15
 
-    # Pre-entrenamiento T4 (Autoencoder / VAE) y T5 (cGAN)
+    # Pretraining W4 (Autoencoder / VAE) and W5 (cGAN)
     ae_epochs: int = 12
     ae_lr: float = 1e-3
     ae_batch_size: int = 512
@@ -76,7 +76,7 @@ class ProjectConfig:
     gan_batch_size: int = 256
     gan_augment_ratio: float = 0.20
 
-    # Entrenamiento Multiagente RL (T2 + T3)
+    # Multi-Agent RL Training (W2 + W3)
     num_episodes: int = 1200
     eval_interval: int = 100
     eval_episodes: int = 200

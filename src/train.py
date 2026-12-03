@@ -1,11 +1,11 @@
-"""Ciclo de entrenamiento Multiagente (Proyecto Final — Equipo 7, T1–T6).
+"""Multi-agent training loop (Final Project — Group 7, W1–W6).
 
-Integra de forma secuencial y reproducible:
-  1. Preprocesamiento clínico 64-D sin fuga de datos (T6, UCI Drug Review).
-  2. Autoencoder tabular (T4) para representaciones latentes de pacientes/fármacos.
-  3. Conditional GAN (T5) para generación de perfiles sintéticos de riesgo adverso.
-  4. Entrenamiento simultáneo de 3 agentes recomendadores en competencia
-     (Contenido, Colaborativo, Contexto) + 1 Agente Evaluador de Calidad (T2 + T3).
+Sequentially and reproducibly integrates:
+  1. Leakage-free 64-D clinical preprocessing (W6, UCI Drug Review).
+  2. Tabular autoencoder (W4) for latent patient/drug representations.
+  3. Conditional GAN (W5) for synthetic adverse-risk profile generation.
+  4. Joint training of 3 competing recommender agents
+     (Content, Collaborative, Context) + 1 Quality Evaluator Agent (W2 + W3).
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def pretrain_autoencoder(
     cfg: ProjectConfig,
     device: torch.device,
 ) -> tuple[StandardAutoencoder, dict[str, float]]:
-    """Pre-entrena el Autoencoder del Taller 4 sobre perfiles clínicos 64-D."""
+    """Pretrain the Workshop 4 Autoencoder on 64-D clinical profiles."""
     ae = StandardAutoencoder(
         input_dim=cfg.feature_dim,
         hidden_dims=(128, 64),
@@ -82,7 +82,7 @@ def pretrain_autoencoder(
             best_val_mse = val_mse
             best_state = {k: v.cpu().clone() for k, v in ae.state_dict().items()}
         if epoch % max(1, cfg.ae_epochs // 4) == 0 or epoch == cfg.ae_epochs:
-            print(f"[T4 Autoencoder] Época {epoch:02d}/{cfg.ae_epochs} | Val MSE: {val_mse:.5f}")
+            print(f"[W4 Autoencoder] Epoch {epoch:02d}/{cfg.ae_epochs} | Val MSE: {val_mse:.5f}")
 
     if best_state is not None:
         ae.load_state_dict(best_state)
@@ -95,7 +95,7 @@ def pretrain_cgan(
     cfg: ProjectConfig,
     device: torch.device,
 ) -> tuple[ConditionalGenerator, np.ndarray, np.ndarray]:
-    """Pre-entrena la cGAN del Taller 5 y genera muestras sintéticas de riesgo adverso."""
+    """Pretrain the Workshop 5 cGAN and generate synthetic adverse-risk samples."""
     lo, span = fit_gan_minmax(X_train)
     X_gan = scale_to_gan(X_train, lo, span)
 
@@ -155,7 +155,7 @@ def pretrain_cgan(
 
         if epoch % max(1, cfg.gan_epochs // 3) == 0 or epoch == cfg.gan_epochs:
             print(
-                f"[T5 cGAN] Época {epoch:02d}/{cfg.gan_epochs} | "
+                f"[W5 cGAN] Epoch {epoch:02d}/{cfg.gan_epochs} | "
                 f"D_loss: {np.mean(d_losses):.4f} | G_loss: {np.mean(g_losses):.4f}"
             )
 
@@ -179,7 +179,7 @@ def evaluate_multiagent_episodes(
     num_episodes: int,
     seed: int = 123,
 ) -> dict[str, float]:
-    """Evalúa el ecosistema multiagente completo en modo determinista (sin exploración)."""
+    """Evaluate the full multi-agent ecosystem deterministically (no exploration)."""
     returns, hit_rates, adv_rates, diversities = [], [], [], []
     win_counts = np.zeros(len(agents), dtype=np.int64)
 
@@ -224,11 +224,11 @@ def train_multiagent_system(
     use_gan_augmentation: bool = True,
     checkpoint_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Ejecuta el pipeline completo de entrenamiento multiagente (T1–T6)."""
+    """Run the full multi-agent training pipeline (W1–W6)."""
     t0 = time.time()
     set_global_seed(cfg.seed)
     device = get_device()
-    print(f"=== Iniciando Entrenamiento Multiagente | Dispositivo: {device} | Seed: {cfg.seed} ===")
+    print(f"=== Starting Multi-Agent Training | Device: {device} | Seed: {cfg.seed} ===")
 
     bundle = prepare_medical_datasets(
         val_fraction=cfg.val_fraction,
@@ -240,10 +240,10 @@ def train_multiagent_system(
     X_va = bundle["X_val"]
     y_adv_tr = bundle["y_adv_train"]
 
-    # 1. Pre-entrenamiento T4 (Autoencoder)
+    # 1. Pretraining W4 (Autoencoder)
     ae, ae_stats = pretrain_autoencoder(X_tr, X_va, cfg, device)
 
-    # 2. Pre-entrenamiento T5 (cGAN)
+    # 2. Pretraining W5 (cGAN)
     if use_gan_augmentation:
         cgan_gen, syn_X, syn_y = pretrain_cgan(X_tr, y_adv_tr, cfg, device)
     else:
@@ -252,7 +252,7 @@ def train_multiagent_system(
         ).to(device)
         syn_X, syn_y = None, None
 
-    # 3. Entornos Multiagente (train con aumento GAN opcional, val puro)
+    # 3. Multi-Agent Environments (train with optional GAN augmentation, pure val)
     train_env = ClinicalTreatmentEnv.from_medical_bundle(
         bundle,
         split="train",
@@ -282,7 +282,7 @@ def train_multiagent_system(
         seed=cfg.seed + 100,
     )
 
-    # 4. Instanciar los 4 agentes
+    # 4. Instantiate the 4 agents
     content_agent = ContentRecommenderAgent(
         autoencoder=ae,
         num_candidates=train_env.num_candidates,
@@ -349,7 +349,7 @@ def train_multiagent_system(
         ep_wins = np.zeros(3, dtype=np.int32)
 
         while not done:
-            # Cada agente codifica su observación y propone un tratamiento + scores
+            # Each agent encodes its observation and proposes a treatment + scores
             agent_states = [ag.encode_observation(obs) for ag in agents]
             acts_and_scores = [ag.act(obs, epsilon=eps, deterministic=False) for ag in agents]
             proposals = [a for a, _ in acts_and_scores]
@@ -367,10 +367,10 @@ def train_multiagent_system(
             ep_return += reward
             steps += 1
 
-            # Transiciones para DQN (Agentes 1 y 2)
+            # Transitions for DQN (Agents 1 and 2)
             for idx, ag in enumerate((content_agent, collab_agent)):
                 next_s = ag.encode_observation(next_obs)
-                # Señal de competencia: el ganador recibe recompensa completa; los demás señal de alineación
+                # Competition signal: winner gets bonus; others receive alignment signal
                 ag_reward = reward + (0.08 if idx == chosen_idx else (-0.05 if proposals[idx] == chosen_action and reward < 0 else 0.02))
                 ag.store_transition(
                     agent_states[idx],
@@ -383,11 +383,11 @@ def train_multiagent_system(
                 )
                 ag.update()
 
-            # Transición para Actor-Critic (Agente 3)
+            # Transition for Actor-Critic (Agent 3)
             ctx_reward = reward + (0.08 if chosen_idx == 2 else 0.0)
             context_agent.store_transition(reward=ctx_reward)
 
-            # Transición para Evaluador de Calidad (Agente 4)
+            # Transition for Quality Evaluator (Agent 4)
             next_acts = [ag.act(next_obs, epsilon=0.0, deterministic=True) for ag in agents]
             next_proposals = [a for a, _ in next_acts]
             next_scores = [s for _, s in next_acts]
@@ -398,7 +398,7 @@ def train_multiagent_system(
 
             obs = next_obs
 
-        # Actualizar Actor-Critic al final del episodio
+        # Update Actor-Critic at the end of the episode
         context_agent.update()
 
         win_tot = max(1, int(ep_wins.sum()))
@@ -423,7 +423,7 @@ def train_multiagent_system(
             val_metrics["episode"] = ep
             val_history.append(val_metrics)
             print(
-                f"[Episodio {ep:04d}/{cfg.num_episodes}] "
+                f"[Episode {ep:04d}/{cfg.num_episodes}] "
                 f"Val Return: {val_metrics['mean_return']:.3f} | "
                 f"Hit: {val_metrics['mean_hit_rate']:.3f} | "
                 f"Adv: {val_metrics['mean_adverse_rate']:.3f} | "
@@ -461,18 +461,18 @@ def train_multiagent_system(
     with open(RUNS_DIR / "config.json", "w", encoding="utf-8") as f:
         json.dump(cfg.to_dict(), f, indent=2)
 
-    print(f"=== Entrenamiento finalizado en {wall_time:.1f}s | Mejor Val Return: {best_val_return:.3f} ===")
-    print(f"Checkpoint guardado en: {ckpt_out}")
+    print(f"=== Training finished in {wall_time:.1f}s | Best Val Return: {best_val_return:.3f} ===")
+    print(f"Checkpoint saved to: {ckpt_out}")
     return summary
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Entrenamiento Multiagente — Equipo 7")
+    parser = argparse.ArgumentParser(description="Multi-Agent Training — Group 7")
     parser.add_argument("--episodes", type=int, default=1200)
     parser.add_argument("--ae-epochs", type=int, default=12)
     parser.add_argument("--gan-epochs", type=int, default=15)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--no-gan", action="store_true", help="Desactivar aumento sintético cGAN (ablación)")
+    parser.add_argument("--no-gan", action="store_true", help="Disable cGAN synthetic augmentation (ablation)")
     parser.add_argument("--max-train-rows", type=int, default=None)
     parser.add_argument("--max-test-rows", type=int, default=None)
     return parser.parse_args()

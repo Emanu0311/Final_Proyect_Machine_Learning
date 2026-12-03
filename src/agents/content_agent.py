@@ -1,9 +1,9 @@
-"""Agente 1: Recomendador Basado en Contenido (Autoencoder T4 + Dueling Double DQN T3).
+"""Agent 1: Content-Based Recommender (Workshop 4 Autoencoder + Workshop 3 Dueling Double DQN).
 
-Usa el Autoencoder (o VAE) del Taller 4 para proyectar tanto el perfil del paciente
-como los perfiles de los fármacos candidatos al espacio latente compacto `z_dim`,
-calcula similitud coseno en espacio latente y entrena una red Dueling Double DQN
-para optimizar la satisfacción y diversidad terapéutica.
+Uses the Workshop 4 Autoencoder (or VAE) to project both the patient profile and
+candidate drug profiles into the compact latent space `z_dim`, computes latent cosine
+similarity, and trains a Dueling Double DQN network to optimize therapeutic
+satisfaction and diversity.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from src.agents.base_agent import BaseRecommenderAgent, ReplayBuffer, soft_updat
 
 
 class SlotScorerDuelingNet(nn.Module):
-    """Red Dueling Q compartida por slot (adaptada de Taller 3 `SlotDuelingQNetwork`)."""
+    """Slot-shared Dueling Q network (adapted from Workshop 3 `SlotDuelingQNetwork`)."""
 
     def __init__(self, slot_feat_dim: int, context_dim: int, hidden_dim: int = 128) -> None:
         super().__init__()
@@ -63,7 +63,7 @@ class SlotScorerDuelingNet(nn.Module):
 
 
 class ContentRecommenderAgent(BaseRecommenderAgent):
-    """Recomendador basado en contenido con Autoencoder (T4) + Dueling Double DQN (T3)."""
+    """Content-based recommender using Autoencoder (W4) + Dueling Double DQN (W3)."""
 
     name = "content_ae_dqn"
 
@@ -89,7 +89,7 @@ class ContentRecommenderAgent(BaseRecommenderAgent):
         self.batch_size = int(batch_size)
         self.rng = np.random.default_rng(seed)
 
-        # Por cada candidato: [sim_latente_AE, novelty, drug_prior, adverse_prior, visited] -> 5 features
+        # Per candidate: [sim_ae, novelty, drug_prior, adverse_prior, visited] -> 5 features
         self.slot_feat_dim = 5
         self.context_dim = 6  # context_scalars
         self.state_dim = self.num_candidates * self.slot_feat_dim + self.context_dim

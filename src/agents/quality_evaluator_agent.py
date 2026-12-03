@@ -1,9 +1,9 @@
-"""Agente 4: Evaluador de Calidad / Meta-Agente Router (Dueling Double DQN T3).
+"""Agent 4: Quality Evaluator / Meta-Agent Router (Dueling Double DQN W3).
 
-Juzga en tiempo real las propuestas de los 3 agentes recomendadores en competencia
-(Content, Collaborative, Context-Aware), incorporando su confianza (z-score y margen),
-consenso inter-agente, riesgo adverso y contexto clínico para seleccionar la mejor
-recomendación en cada turno.
+Evaluates in real time the proposals of the 3 competing recommender agents
+(Content, Collaborative, Context-Aware), incorporating their confidence (z-score and
+margin), inter-agent consensus, adverse risk, and clinical context to select the
+best recommendation at each turn.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import torch.nn.functional as F
 
 
 class CoordinatorDuelingQNet(nn.Module):
-    """Red Dueling Q para el Meta-Agente Router sobre los K=3 agentes."""
+    """Dueling Q network for the Meta-Agent Router over the K=3 agents."""
 
     def __init__(self, state_dim: int, num_agents: int = 3, hidden_dim: int = 128) -> None:
         super().__init__()
@@ -49,7 +49,7 @@ class CoordinatorDuelingQNet(nn.Module):
 
 
 class QualityEvaluatorAgent:
-    """Meta-Agente Router / Evaluador de Calidad con Dueling Double DQN."""
+    """Meta-Agent Router / Quality Evaluator using Dueling Double DQN."""
 
     name = "quality_evaluator"
 
@@ -72,10 +72,10 @@ class QualityEvaluatorAgent:
         self.batch_size = int(batch_size)
         self.rng = np.random.default_rng(seed)
 
-        # Estado 33-D:
+        # 33-D state:
         #   6 context_scalars
-        # + 3 * 8 features por propuesta ([prior, pop, svd_sim, novelty, adv_prior, net_clinical, z_score, margin])
-        # + 3 indicadores de consenso por pares (p0==p1, p0==p2, p1==p2)
+        # + 3 * 8 per-proposal features ([prior, pop, svd_sim, novelty, adv_prior, net_clinical, z_score, margin])
+        # + 3 pairwise consensus indicators (p0==p1, p0==p2, p1==p2)
         self.state_dim = 6 + self.num_agents * 8 + 3
 
         self.q_net = CoordinatorDuelingQNet(self.state_dim, self.num_agents, hidden_dim).to(self.device)
@@ -99,7 +99,7 @@ class QualityEvaluatorAgent:
         proposed_slots: list[int],
         agent_scores: list[np.ndarray] | None = None,
     ) -> np.ndarray:
-        """Construye el vector de estado 33-D con señales clínicas, confianza y consenso."""
+        """Build the 33-D state vector with clinical signals, confidence, and consensus."""
         cf = obs["cand_features"]
         valid_mask = obs["valid_mask"] > 0.5
         prop_feats: list[np.ndarray] = []
@@ -156,7 +156,7 @@ class QualityEvaluatorAgent:
         agent_scores: list[np.ndarray],
         temperature: float = 0.25,
     ) -> tuple[int, int]:
-        """Combina los 2 agentes mejor puntuados por el Router (Top-2 Gating)."""
+        """Combine the top 2 agents scored by the Router (Top-2 Gating)."""
         self.q_net.eval()
         s_t = torch.as_tensor(state, dtype=torch.float32, device=self.device).unsqueeze(0)
         q_router = self.q_net(s_t).squeeze(0)

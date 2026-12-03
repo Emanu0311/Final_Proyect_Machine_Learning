@@ -1,9 +1,8 @@
-"""Workshop 5 — Generador, Discriminador y Critico para GAN tabular (vectores de interaccion 64-D).
+"""Workshop 5 — Generator, Discriminator, and Critic for tabular GAN (64-D interaction vectors).
 
-Trabajamos sobre los vectores continuos de 64 dimensiones de Workshop 4 (perfiles de
-interaccion usuario-pelicula, leak-free). Por eso usamos capas totalmente conectadas (MLP),
-tal como recomienda el enunciado para datos tabulares, y Tanh a la salida del generador
-porque los datos de entrada estan estandarizados/acotados.
+Operates on the 64-dimensional continuous vectors from Workshop 4 (leak-free interaction
+profiles). Therefore we use fully connected (MLP) layers as recommended for tabular data,
+with Tanh at the generator output since input features are standardized/bounded.
 """
 
 from __future__ import annotations
@@ -18,19 +17,19 @@ if str(PROJECT_ROOT) not in sys.path:
 import torch
 from torch import nn
 
-# dimension del vector de datos (64-D de Workshop 4) y del ruido de entrada
+# data vector dimension (64-D from Workshop 4) and input noise dimension
 DATA_DIM = 64
 NOISE_DIM = 64
 
 
 class Generator(nn.Module):
-    """Generador G: mapea un vector de ruido z a un vector sintetico de 64-D."""
+    """Generator G: maps a noise vector z to a synthetic 64-D vector."""
 
     def __init__(self, noise_dim: int = NOISE_DIM, data_dim: int = DATA_DIM, hidden: int = 256):
         super().__init__()
         self.noise_dim = int(noise_dim)
         self.data_dim = int(data_dim)
-        # red simple: ruido -> 256 -> 256 -> 64, con BatchNorm y ReLU (guia DCGAN para G)
+        # simple network: noise -> 256 -> 256 -> 64, with BatchNorm and ReLU (DCGAN guideline for G)
         self.net = nn.Sequential(
             nn.Linear(self.noise_dim, hidden),
             nn.BatchNorm1d(hidden),
@@ -39,7 +38,7 @@ class Generator(nn.Module):
             nn.BatchNorm1d(hidden),
             nn.ReLU(),
             nn.Linear(hidden, self.data_dim),
-            nn.Tanh(),  # salida acotada en [-1, 1] para datos normalizados
+            nn.Tanh(),  # output bounded in [-1, 1] for normalized data
         )
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
@@ -47,19 +46,19 @@ class Generator(nn.Module):
 
     @torch.no_grad()
     def sample(self, n: int, device: torch.device) -> torch.Tensor:
-        """Genera n muestras sinteticas a partir de ruido gaussiano."""
+        """Generate n synthetic samples from Gaussian noise."""
         self.eval()
         z = torch.randn(n, self.noise_dim, device=device)
         return self.forward(z)
 
 
 class Discriminator(nn.Module):
-    """Discriminador D para la GAN vanilla: clasifica real (1) vs falso (0) con Sigmoid."""
+    """Discriminator D for vanilla GAN: classifies real (1) vs fake (0) with Sigmoid."""
 
     def __init__(self, data_dim: int = DATA_DIM, hidden: int = 256):
         super().__init__()
         self.data_dim = int(data_dim)
-        # LeakyReLU en D (guia DCGAN). Dropout para no ganar demasiado rapido.
+        # LeakyReLU in D (DCGAN guideline). Dropout to prevent D from winning too quickly.
         self.net = nn.Sequential(
             nn.Linear(self.data_dim, hidden),
             nn.LeakyReLU(0.2),
@@ -68,7 +67,7 @@ class Discriminator(nn.Module):
             nn.LeakyReLU(0.2),
             nn.Dropout(0.3),
             nn.Linear(hidden, 1),
-            nn.Sigmoid(),  # probabilidad de ser real
+            nn.Sigmoid(),  # probability of being real
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -76,10 +75,10 @@ class Discriminator(nn.Module):
 
 
 class Critic(nn.Module):
-    """Critico para WGAN-GP: misma idea que D pero SIN Sigmoid (devuelve un score real).
+    """Critic for WGAN-GP: same architecture as D but WITHOUT Sigmoid (returns a real-valued score).
 
-    Ademas no usamos BatchNorm aqui porque rompe la penalizacion de gradiente de WGAN-GP
-    (el GP se calcula por muestra y BatchNorm mezcla muestras del batch). Usamos LayerNorm.
+    BatchNorm is omitted here because it breaks the WGAN-GP gradient penalty
+    (GP is computed per sample and BatchNorm mixes batch samples). LayerNorm is used instead.
     """
 
     def __init__(self, data_dim: int = DATA_DIM, hidden: int = 256):
@@ -92,7 +91,7 @@ class Critic(nn.Module):
             nn.Linear(hidden, hidden),
             nn.LayerNorm(hidden),
             nn.LeakyReLU(0.2),
-            nn.Linear(hidden, 1),  # score real, sin activacion final
+            nn.Linear(hidden, 1),  # real-valued score, no final activation
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -100,9 +99,9 @@ class Critic(nn.Module):
 
 
 class ConditionalGenerator(nn.Module):
-    """Generador condicional (cGAN): concatena la etiqueta de clase al ruido.
+    """Conditional generator (cGAN): concatenates class label embedding to noise.
 
-    En nuestro dominio la etiqueta discreta es like in {0, 1} (le gusto o no la pelicula).
+    In the clinical domain, the discrete label indicates adverse risk in {0, 1}.
     """
 
     def __init__(self, noise_dim: int = NOISE_DIM, data_dim: int = DATA_DIM, n_classes: int = 2, hidden: int = 256):
@@ -110,7 +109,7 @@ class ConditionalGenerator(nn.Module):
         self.noise_dim = int(noise_dim)
         self.data_dim = int(data_dim)
         self.n_classes = int(n_classes)
-        # embedding de la clase para concatenar al ruido
+        # class embedding to concatenate with noise
         self.label_emb = nn.Embedding(self.n_classes, self.n_classes)
         self.net = nn.Sequential(
             nn.Linear(self.noise_dim + self.n_classes, hidden),
@@ -129,7 +128,7 @@ class ConditionalGenerator(nn.Module):
 
     @torch.no_grad()
     def sample(self, n: int, label: int, device: torch.device) -> torch.Tensor:
-        """Genera n muestras de una clase concreta (label)."""
+        """Generate n samples for a specific class (label)."""
         self.eval()
         z = torch.randn(n, self.noise_dim, device=device)
         labels = torch.full((n,), int(label), dtype=torch.long, device=device)
@@ -137,7 +136,7 @@ class ConditionalGenerator(nn.Module):
 
 
 class ConditionalDiscriminator(nn.Module):
-    """Discriminador condicional: concatena la etiqueta a la entrada de datos."""
+    """Conditional discriminator: concatenates class label embedding to input features."""
 
     def __init__(self, data_dim: int = DATA_DIM, n_classes: int = 2, hidden: int = 256):
         super().__init__()
@@ -161,14 +160,14 @@ class ConditionalDiscriminator(nn.Module):
 
 
 if __name__ == "__main__":
-    # chequeo rapido de que las formas cuadran
+    # quick sanity check of tensor shapes
     torch.manual_seed(42)
     g = Generator()
     d = Discriminator()
     c = Critic()
     z = torch.randn(8, NOISE_DIM)
     fake = g(z)
-    print("Generator  ->", tuple(z.shape), "a", tuple(fake.shape))
+    print("Generator  ->", tuple(z.shape), "to", tuple(fake.shape))
     print("Discrim.   ->", tuple(d(fake).shape))
     print("Critic     ->", tuple(c(fake).shape))
 
