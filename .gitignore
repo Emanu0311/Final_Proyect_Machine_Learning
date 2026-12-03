@@ -27,3 +27,4 @@ runs/*
 .ipynb_checkpoints/
 .pytest_cache/
 /Machine_Learning
+/docs
