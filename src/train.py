@@ -193,9 +193,8 @@ def evaluate_multiagent_episodes(
             proposals = [a for a, _ in acts_and_scores]
             agent_scores = [s for _, s in acts_and_scores]
             eval_state = evaluator.encode_proposals(obs, proposals, agent_scores=agent_scores)
-            chosen_idx = evaluator.select_agent(eval_state, epsilon=0.0, deterministic=True)
+            action, chosen_idx = evaluator.route_ensemble_action(obs, eval_state, agent_scores)
             win_counts[chosen_idx] += 1
-            action = proposals[chosen_idx]
 
             obs, reward, terminated, truncated, info = env.step(action, chosen_agent_idx=chosen_idx)
             ep_ret += reward

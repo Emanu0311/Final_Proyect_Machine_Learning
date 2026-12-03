@@ -148,6 +148,37 @@ class QualityEvaluatorAgent:
         q_vals = self.q_net(s_t).squeeze(0).cpu().numpy()
         return int(np.argmax(q_vals))
 
+    @torch.no_grad()
+    def route_ensemble_action(
+        self,
+        obs: dict[str, np.ndarray],
+        state: np.ndarray,
+        agent_scores: list[np.ndarray],
+        temperature: float = 0.25,
+    ) -> tuple[int, int]:
+        """Combina las distribuciones de score de los 3 agentes ponderadas por el Router."""
+        self.q_net.eval()
+        s_t = torch.as_tensor(state, dtype=torch.float32, device=self.device).unsqueeze(0)
+        q_router = self.q_net(s_t).squeeze(0)
+        weights = F.softmax(q_router / max(1e-4, temperature), dim=-1).cpu().numpy()
+
+        valid_mask = obs["valid_mask"] > 0.5
+        combined = np.zeros_like(obs["valid_mask"], dtype=np.float32)
+        for idx, sc in enumerate(agent_scores):
+            sc_arr = np.asarray(sc, dtype=np.float32)
+            valid_sc = sc_arr[valid_mask] if np.any(valid_mask) else sc_arr
+            z = (sc_arr - float(np.mean(valid_sc))) / (float(np.std(valid_sc)) + 1e-6)
+            combined += float(weights[idx]) * z
+
+        # Señal clínica de seguridad T6: penalizar candidatos con alto riesgo adverso histórico
+        adverse_prior = obs["cand_features"][:, 4]
+        combined = combined - 0.50 * adverse_prior
+
+        masked = np.where(valid_mask, combined, -1e9)
+        action = int(np.argmax(masked))
+        dominant_agent = int(np.argmax(weights))
+        return action, dominant_agent
+
     def store_transition(
         self,
         state: np.ndarray,
