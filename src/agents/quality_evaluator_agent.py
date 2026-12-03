@@ -170,10 +170,6 @@ class QualityEvaluatorAgent:
             z = (sc_arr - float(np.mean(valid_sc))) / (float(np.std(valid_sc)) + 1e-6)
             combined += float(weights[idx]) * z
 
-        # Señal clínica de seguridad T6: penalizar candidatos con alto riesgo adverso histórico
-        adverse_prior = obs["cand_features"][:, 4]
-        combined = combined - 0.50 * adverse_prior
-
         masked = np.where(valid_mask, combined, -1e9)
         action = int(np.argmax(masked))
         dominant_agent = int(np.argmax(weights))

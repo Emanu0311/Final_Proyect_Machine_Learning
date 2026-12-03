@@ -77,7 +77,7 @@ class ProjectConfig:
     gan_augment_ratio: float = 0.20
 
     # Entrenamiento Multiagente RL (T2 + T3)
-    num_episodes: int = 1500
+    num_episodes: int = 1200
     eval_interval: int = 100
     eval_episodes: int = 200
     batch_size: int = 64
@@ -89,7 +89,7 @@ class ProjectConfig:
     hidden_dim: int = 128
     tau_target: float = 0.01
     eps_start: float = 1.0
-    eps_end: float = 0.03
+    eps_end: float = 0.05
     eps_decay_episodes: int = 700
     entropy_coef: float = 0.02
 

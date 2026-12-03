@@ -468,7 +468,7 @@ def train_multiagent_system(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Entrenamiento Multiagente — Equipo 7")
-    parser.add_argument("--episodes", type=int, default=1500)
+    parser.add_argument("--episodes", type=int, default=1200)
     parser.add_argument("--ae-epochs", type=int, default=12)
     parser.add_argument("--gan-epochs", type=int, default=15)
     parser.add_argument("--seed", type=int, default=42)
