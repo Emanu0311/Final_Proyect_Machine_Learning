@@ -42,8 +42,8 @@ class CollaborativeRecommenderAgent(BaseRecommenderAgent):
         self.batch_size = int(batch_size)
         self.rng = np.random.default_rng(seed)
 
-        # Por cada candidato: [drug_prior, drug_popularity, svd_similarity, adverse_prior, visited] -> 5 features
-        self.slot_feat_dim = 5
+        # Por cada candidato: [drug_prior, drug_popularity, svd_similarity, novelty, adverse_prior, visited] -> 6 features
+        self.slot_feat_dim = 6
         self.context_dim = 6
         self.state_dim = self.num_candidates * self.slot_feat_dim + self.context_dim
 
@@ -61,12 +61,8 @@ class CollaborativeRecommenderAgent(BaseRecommenderAgent):
 
     def encode_observation(self, obs: dict[str, np.ndarray]) -> np.ndarray:
         cf = obs["cand_features"]
-        # [drug_prior, drug_popularity, svd_similarity, adverse_prior, visited]
-        slot_feats = np.stack(
-            [cf[:, 0], cf[:, 1], cf[:, 2], cf[:, 4], cf[:, 5]],
-            axis=1,
-        ).astype(np.float32)
-        return np.concatenate([slot_feats.reshape(-1), obs["context_scalars"]]).astype(np.float32)
+        # [drug_prior, drug_popularity, svd_similarity, novelty, adverse_prior, visited]
+        return np.concatenate([cf.reshape(-1), obs["context_scalars"]]).astype(np.float32)
 
     @torch.no_grad()
     def act(
