@@ -117,7 +117,7 @@ class ClinicalTreatmentEnv(gym.Env):
         **kwargs: Any,
     ) -> "ClinicalTreatmentEnv":
         """Construye el entorno calculando estadísticas de fármacos SOLO sobre `train`."""
-        X_tr = bundle["X_train_scaled"]
+        X_tr = bundle["X_train"]
         y_pos_tr = bundle["y_pos_train"]
         y_adv_tr = bundle["y_adv_train"]
         tr_df = bundle["train_df"]
@@ -164,12 +164,12 @@ class ClinicalTreatmentEnv(gym.Env):
         if split_l == "train":
             X_use, y_pos_use, y_adv_use, df_use = X_tr, y_pos_tr, y_adv_tr, tr_df
         elif split_l in ("val", "validation"):
-            X_use = bundle["X_val_scaled"]
+            X_use = bundle["X_val"]
             y_pos_use = bundle["y_pos_val"]
             y_adv_use = bundle["y_adv_val"]
             df_use = bundle["val_df"]
         elif split_l == "test":
-            X_use = bundle["X_test_scaled"]
+            X_use = bundle["X_test"]
             y_pos_use = bundle["y_pos_test"]
             y_adv_use = bundle["y_adv_test"]
             df_use = bundle["test_df"]

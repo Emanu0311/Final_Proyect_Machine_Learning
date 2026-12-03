@@ -260,7 +260,7 @@ def run_evaluation(
     )
 
     # Prueba de robustez T5: evaluar sobre pacientes sintéticos de riesgo adverso (cGAN)
-    lo, span = fit_gan_minmax(bundle["X_train_scaled"])
+    lo, span = fit_gan_minmax(bundle["X_train"])
     syn_gan = cgan_gen.sample(min(500, eval_episodes * 2), label=1, device=device).cpu().numpy()
     syn_X = unscale_from_gan(syn_gan, lo, span).astype(np.float32)
     stress_env = ClinicalTreatmentEnv.from_medical_bundle(

@@ -235,8 +235,8 @@ def train_multiagent_system(
         max_test_rows=cfg.max_test_rows,
         seed=cfg.seed,
     )
-    X_tr = bundle["X_train_scaled"]
-    X_va = bundle["X_val_scaled"]
+    X_tr = bundle["X_train"]
+    X_va = bundle["X_val"]
     y_adv_tr = bundle["y_adv_train"]
 
     # 1. Pre-entrenamiento T4 (Autoencoder)

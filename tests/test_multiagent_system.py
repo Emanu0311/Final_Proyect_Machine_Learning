@@ -35,9 +35,9 @@ def _make_synthetic_bundle(n_train: int = 80, n_val: int = 20, n_test: int = 20)
         )
 
     return {
-        "X_train_scaled": rng.normal(size=(n_train, 64)).astype(np.float32),
-        "X_val_scaled": rng.normal(size=(n_val, 64)).astype(np.float32),
-        "X_test_scaled": rng.normal(size=(n_test, 64)).astype(np.float32),
+        "X_train": rng.normal(size=(n_train, 64)).astype(np.float32),
+        "X_val": rng.normal(size=(n_val, 64)).astype(np.float32),
+        "X_test": rng.normal(size=(n_test, 64)).astype(np.float32),
         "y_pos_train": rng.integers(0, 2, size=n_train, dtype=np.int8),
         "y_pos_val": rng.integers(0, 2, size=n_val, dtype=np.int8),
         "y_pos_test": rng.integers(0, 2, size=n_test, dtype=np.int8),
