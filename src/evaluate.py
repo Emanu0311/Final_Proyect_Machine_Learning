@@ -360,21 +360,218 @@ def run_evaluation(
     return summary
 
 
+def _evaluate_uniform_router(
+    env: ClinicalTreatmentEnv,
+    agents: list[Any],
+    num_episodes: int,
+    seed: int = 1042,
+) -> dict[str, float]:
+    """Ablación sin Router RL: combina los 3 agentes con pesos uniformes (1/3, 1/3, 1/3)."""
+    returns, hit_rates, adv_rates, all_drugs = [], [], [], []
+    for ep in range(num_episodes):
+        obs, _ = env.reset(seed=seed + ep)
+        ep_ret, done, steps = 0.0, False, 0
+        while not done:
+            acts_sc = [ag.act(obs, epsilon=0.0, deterministic=True) for ag in agents]
+            scs = [s for _, s in acts_sc]
+            vm = obs["valid_mask"] > 0.5
+            comb = np.zeros_like(obs["valid_mask"], dtype=np.float32)
+            for sc in scs:
+                vsc = sc[vm]
+                comb += (1.0 / len(scs)) * (
+                    (sc - float(np.mean(vsc))) / (float(np.std(vsc)) + 1e-6)
+                )
+            comb = comb + 1.5 * obs["cand_features"][:, 3]
+            act = int(np.argmax(np.where(vm, comb, -1e9)))
+            obs, reward, term, trunc, info = env.step(act)
+            all_drugs.append(int(info["drug_id"]))
+            ep_ret += reward
+            steps += 1
+            done = term or trunc
+        returns.append(ep_ret)
+        hit_rates.append(info["hits_total"] / max(1, steps))
+        adv_rates.append(info["adverse_total"] / max(1, steps))
+
+    h_norm, cov = _compute_trajectory_diversity(all_drugs, env.num_drugs)
+    return {
+        "mean_return": float(np.mean(returns)),
+        "std_return": float(np.std(returns)),
+        "mean_hit_rate": float(np.mean(hit_rates)),
+        "mean_adverse_rate": float(np.mean(adv_rates)),
+        "mean_diversity": h_norm,
+        "catalog_coverage": cov,
+    }
+
+
+def _load_and_eval_ablation_checkpoint(
+    ckpt_path: Path,
+    bundle: dict[str, Any],
+    eval_episodes: int,
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Carga un checkpoint y evalúa el ecosistema completo y su ablación sin Router RL."""
+    device = get_device()
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    cfg = ProjectConfig(**ckpt["config"])
+    set_global_seed(cfg.seed)
+
+    test_env = ClinicalTreatmentEnv.from_medical_bundle(
+        bundle,
+        split="test",
+        num_candidates=cfg.num_candidates,
+        horizon=cfg.episode_horizon,
+        abandon_after_misses=cfg.abandon_after_misses,
+        adverse_penalty=cfg.adverse_penalty,
+        repeat_penalty=cfg.repeat_penalty,
+        miss_reward=cfg.miss_reward,
+        diversity_weight=cfg.diversity_weight,
+        novelty_weight=cfg.novelty_weight,
+        seed=cfg.seed + 777,
+    )
+
+    ae = StandardAutoencoder(
+        input_dim=cfg.feature_dim, hidden_dims=(128, 64), z_dim=cfg.latent_dim
+    ).to(device)
+    ae.load_state_dict(ckpt["autoencoder"])
+
+    c_ag = ContentRecommenderAgent(ae, num_candidates=test_env.num_candidates, hidden_dim=cfg.hidden_dim, device=device)
+    c_ag.load_state_dict(ckpt["content_agent"])
+    cf_ag = CollaborativeRecommenderAgent(num_candidates=test_env.num_candidates, hidden_dim=cfg.hidden_dim, device=device)
+    cf_ag.load_state_dict(ckpt["collaborative_agent"])
+    ctx_ag = ContextAwareRecommenderAgent(patient_dim=cfg.feature_dim, num_candidates=test_env.num_candidates, hidden_dim=cfg.hidden_dim, device=device)
+    ctx_ag.load_state_dict(ckpt["context_agent"])
+    ev = QualityEvaluatorAgent(num_agents=3, hidden_dim=128, device=device)
+    ev.load_state_dict(ckpt["quality_evaluator"])
+
+    agents = [c_ag, cf_ag, ctx_ag]
+    full_res = _evaluate_multiagent_test(test_env, agents, ev, num_episodes=eval_episodes, seed=cfg.seed + 1000)
+    uniform_res = _evaluate_uniform_router(test_env, agents, num_episodes=eval_episodes, seed=cfg.seed + 1000)
+    return full_res, uniform_res
+
+
+def plot_ablation_figure(results: dict[str, dict[str, float]], out_path: Path) -> None:
+    """Genera la Figura 4 comparando el impacto de eliminar cada componente."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    names = list(results.keys())
+    returns = [results[k]["mean_return"] for k in names]
+    hits = [results[k]["mean_hit_rate"] for k in names]
+    advs = [results[k]["mean_adverse_rate"] for k in names]
+
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.5))
+    colors = ["#1d4ed8" if k == "Full_MultiAgent" else "#64748b" for k in names]
+
+    for ax, vals, title in [
+        (axes[0], returns, "Retorno Promedio (Test)"),
+        (axes[1], hits, "Tasa de Eficacia Clínica (Hit Rate)"),
+        (axes[2], advs, "Tasa de Riesgo Adverso (Menor es mejor)"),
+    ]:
+        bars = ax.barh(names, vals, color=colors)
+        ax.set_title(title)
+        ax.grid(axis="x", alpha=0.3)
+        for bar, v in zip(bars, vals):
+            ax.text(v + 0.005 * max(1.0, max(vals)), bar.get_y() + bar.get_height() / 2, f"{v:.3f}", va="center", fontsize=8.5)
+
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
+
+def run_ablation_study(
+    train_episodes: int = 1200,
+    ae_epochs: int = 12,
+    gan_epochs: int = 15,
+    eval_episodes: int = 300,
+    seed: int = 42,
+    reuse_full_checkpoint: bool = True,
+) -> dict[str, Any]:
+    """Ejecuta el estudio de ablación (sin Router RL, sin cGAN T5, sin AE T4, sin RL T1)."""
+    from src.train import train_multiagent_system
+
+    set_global_seed(seed)
+    bundle = prepare_medical_datasets(seed=seed)
+    CHECKPOINTS_DIR.mkdir(parents=True, exist_ok=True)
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+
+    full_ckpt = CHECKPOINTS_DIR / "multiagent_best.pt"
+    if not (reuse_full_checkpoint and full_ckpt.exists()):
+        cfg_full = ProjectConfig(seed=seed, num_episodes=train_episodes, ae_epochs=ae_epochs, gan_epochs=gan_epochs)
+        train_multiagent_system(cfg_full, use_gan_augmentation=True, checkpoint_path=full_ckpt)
+
+    full_res, no_router_res = _load_and_eval_ablation_checkpoint(full_ckpt, bundle, eval_episodes)
+
+    no_gan_ckpt = CHECKPOINTS_DIR / "ablation_no_gan.pt"
+    cfg_no_gan = ProjectConfig(seed=seed, num_episodes=train_episodes, ae_epochs=ae_epochs, gan_epochs=0)
+    train_multiagent_system(cfg_no_gan, use_gan_augmentation=False, checkpoint_path=no_gan_ckpt)
+    no_gan_res, _ = _load_and_eval_ablation_checkpoint(no_gan_ckpt, bundle, eval_episodes)
+
+    no_ae_ckpt = CHECKPOINTS_DIR / "ablation_no_ae.pt"
+    cfg_no_ae = ProjectConfig(seed=seed, num_episodes=train_episodes, ae_epochs=0, gan_epochs=gan_epochs)
+    train_multiagent_system(cfg_no_ae, use_gan_augmentation=True, checkpoint_path=no_ae_ckpt)
+    no_ae_res, _ = _load_and_eval_ablation_checkpoint(no_ae_ckpt, bundle, eval_episodes)
+
+    test_env = ClinicalTreatmentEnv.from_medical_bundle(
+        bundle, split="test", num_candidates=20, horizon=6, seed=seed + 777
+    )
+    pop_res = evaluate_single_policy(
+        test_env, lambda o: ClinicalPopularityBaseline().select_action(o, o["valid_mask"]), eval_episodes, seed + 1000
+    )
+    mf_res = evaluate_single_policy(
+        test_env, lambda o: MatrixFactorizationBaseline().select_action(o, o["valid_mask"]), eval_episodes, seed + 1000
+    )
+
+    ablation_results = {
+        "Full_MultiAgent": full_res,
+        "Ablation_No_Router_RL": no_router_res,
+        "Ablation_No_GAN_T5": no_gan_res,
+        "Ablation_No_AE_T4": no_ae_res,
+        "Ablation_No_RL_T1_Pop": pop_res,
+        "Ablation_No_RL_T1_MF": mf_res,
+    }
+
+    with open(RUNS_DIR / "ablation_summary.json", "w", encoding="utf-8") as f:
+        json.dump(ablation_results, f, indent=2)
+    plot_ablation_figure(ablation_results, RUNS_DIR / "figures" / "fig4_ablation_study.png")
+
+    print("\n=== Estudio de Ablación en Test Reservado ===")
+    for k, v in ablation_results.items():
+        print(
+            f"  {k:24s} | Return: {v['mean_return']:6.3f} | "
+            f"Hit: {v['mean_hit_rate']:.3f} | Adv: {v['mean_adverse_rate']:.3f} | "
+            f"H_norm: {v['mean_diversity']:.3f} | Cov: {v['catalog_coverage']:.3f}"
+        )
+    return ablation_results
+
+
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Evaluación Multiagente — Equipo 7")
+    parser = argparse.ArgumentParser(description="Evaluación Integral y Ablación — Equipo 7")
     parser.add_argument("--episodes", type=int, default=300)
     parser.add_argument("--checkpoint", type=str, default=None)
     parser.add_argument("--max-train-rows", type=int, default=None)
     parser.add_argument("--max-test-rows", type=int, default=None)
+    parser.add_argument("--ablation", action="store_true", help="Ejecutar estudio de ablación completo")
+    parser.add_argument("--train-episodes", type=int, default=1200)
+    parser.add_argument("--ae-epochs", type=int, default=12)
+    parser.add_argument("--gan-epochs", type=int, default=15)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--retrain-full", action="store_true")
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
-    ckpt_p = Path(args.checkpoint) if args.checkpoint else None
-    run_evaluation(
-        checkpoint_path=ckpt_p,
-        eval_episodes=args.episodes,
-        max_train_rows=args.max_train_rows,
-        max_test_rows=args.max_test_rows,
-    )
+    if args.ablation:
+        run_ablation_study(
+            train_episodes=args.train_episodes,
+            ae_epochs=args.ae_epochs,
+            gan_epochs=args.gan_epochs,
+            eval_episodes=args.episodes,
+            seed=args.seed,
+            reuse_full_checkpoint=not args.retrain_full,
+        )
+    else:
+        ckpt_p = Path(args.checkpoint) if args.checkpoint else None
+        run_evaluation(
+            checkpoint_path=ckpt_p,
+            eval_episodes=args.episodes,
+            max_train_rows=args.max_train_rows,
+            max_test_rows=args.max_test_rows,
+        )
