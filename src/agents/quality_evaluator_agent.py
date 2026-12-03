@@ -1,8 +1,9 @@
-"""Agente 4: Evaluador de Calidad & Coordinador Multiagente (Q-Learning Neuronal T3).
+"""Agente 4: Evaluador de Calidad / Meta-Agente Router (Dueling Double DQN T3).
 
 Juzga en tiempo real las propuestas de los 3 agentes recomendadores en competencia
-(Content, Collaborative, Context-Aware) y decide qué recomendación servir al paciente
-para maximizar la utilidad clínica, diversidad terapéutica y seguridad (T6).
+(Content, Collaborative, Context-Aware), incorporando su confianza (z-score y margen),
+consenso inter-agente, riesgo adverso y contexto clínico para seleccionar la mejor
+recomendación en cada turno.
 """
 
 from __future__ import annotations
@@ -15,52 +16,70 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-class CoordinatorQNet(nn.Module):
-    """Red neuronal que puntúa cuál de los K=3 agentes debe liderar el turno actual."""
+class CoordinatorDuelingQNet(nn.Module):
+    """Red Dueling Q para el Meta-Agente Router sobre los K=3 agentes."""
 
-    def __init__(self, state_dim: int, num_agents: int = 3, hidden_dim: int = 64) -> None:
+    def __init__(self, state_dim: int, num_agents: int = 3, hidden_dim: int = 128) -> None:
         super().__init__()
-        self.net = nn.Sequential(
+        self.trunk = nn.Sequential(
             nn.Linear(state_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
             nn.GELU(),
-            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
             nn.GELU(),
-            nn.Linear(hidden_dim // 2, num_agents),
+        )
+        half = max(32, hidden_dim // 2)
+        self.value_stream = nn.Sequential(
+            nn.Linear(hidden_dim, half),
+            nn.GELU(),
+            nn.Linear(half, 1),
+        )
+        self.advantage_stream = nn.Sequential(
+            nn.Linear(hidden_dim, half),
+            nn.GELU(),
+            nn.Linear(half, num_agents),
         )
 
     def forward(self, state: torch.Tensor) -> torch.Tensor:
-        return self.net(state)
+        h = self.trunk(state)
+        val = self.value_stream(h)
+        adv = self.advantage_stream(h)
+        return val + (adv - adv.mean(dim=-1, keepdim=True))
 
 
 class QualityEvaluatorAgent:
-    """Agente Evaluador de Calidad: coordina a los 3 recomendadores con RL."""
+    """Meta-Agente Router / Evaluador de Calidad con Dueling Double DQN."""
 
     name = "quality_evaluator"
 
     def __init__(
         self,
         num_agents: int = 3,
-        hidden_dim: int = 64,
+        hidden_dim: int = 128,
         lr: float = 5e-4,
         gamma: float = 0.90,
-        buffer_capacity: int = 20_000,
-        batch_size: int = 64,
+        tau: float = 0.02,
+        buffer_capacity: int = 25_000,
+        batch_size: int = 128,
         seed: int = 45,
         device: torch.device | None = None,
     ) -> None:
         self.device = device or torch.device("cpu")
         self.num_agents = int(num_agents)
         self.gamma = float(gamma)
+        self.tau = float(tau)
         self.batch_size = int(batch_size)
         self.rng = np.random.default_rng(seed)
 
-        # Estado: 6 context_scalars + 3 * 5 features de la propuesta de cada agente = 21-D
-        # Por cada propuesta: [prior, pop, svd_sim, novelty, adverse_prior]
-        self.state_dim = 6 + self.num_agents * 5
+        # Estado 33-D:
+        #   6 context_scalars
+        # + 3 * 8 features por propuesta ([prior, pop, svd_sim, novelty, adv_prior, net_clinical, z_score, margin])
+        # + 3 indicadores de consenso por pares (p0==p1, p0==p2, p1==p2)
+        self.state_dim = 6 + self.num_agents * 8 + 3
 
-        self.q_net = CoordinatorQNet(self.state_dim, self.num_agents, hidden_dim).to(self.device)
-        self.target_net = CoordinatorQNet(self.state_dim, self.num_agents, hidden_dim).to(self.device)
+        self.q_net = CoordinatorDuelingQNet(self.state_dim, self.num_agents, hidden_dim).to(self.device)
+        self.target_net = CoordinatorDuelingQNet(self.state_dim, self.num_agents, hidden_dim).to(self.device)
         self.target_net.load_state_dict(self.q_net.state_dict())
         self.target_net.eval()
         self.optimizer = torch.optim.Adam(self.q_net.parameters(), lr=lr)
@@ -78,14 +97,42 @@ class QualityEvaluatorAgent:
         self,
         obs: dict[str, np.ndarray],
         proposed_slots: list[int],
+        agent_scores: list[np.ndarray] | None = None,
     ) -> np.ndarray:
-        """Construye el vector de estado 21-D a partir del contexto y las 3 propuestas."""
+        """Construye el vector de estado 33-D con señales clínicas, confianza y consenso."""
         cf = obs["cand_features"]
-        prop_feats = []
-        for slot in proposed_slots:
-            # [prior, pop, svd_sim, novelty, adverse_prior]
-            prop_feats.append(cf[slot, :5])
-        return np.concatenate([obs["context_scalars"], *prop_feats]).astype(np.float32)
+        valid_mask = obs["valid_mask"] > 0.5
+        prop_feats: list[np.ndarray] = []
+
+        for idx, slot in enumerate(proposed_slots):
+            base = cf[slot, :5]  # [prior, pop, svd_sim, novelty, adverse_prior]
+            net_clinical = np.float32(base[0] - base[4])
+
+            if agent_scores is not None and idx < len(agent_scores):
+                sc = np.asarray(agent_scores[idx], dtype=np.float32)
+                valid_sc = sc[valid_mask] if np.any(valid_mask) else sc
+                mean_sc = float(np.mean(valid_sc))
+                std_sc = float(np.std(valid_sc)) + 1e-6
+                z_score = np.float32(np.clip((float(sc[slot]) - mean_sc) / std_sc, -3.0, 3.0))
+                if len(valid_sc) >= 2:
+                    top2 = np.partition(valid_sc, -2)[-2:]
+                    margin = np.float32(np.clip((top2[1] - top2[0]) / std_sc, 0.0, 3.0))
+                else:
+                    margin = np.float32(0.0)
+            else:
+                z_score = np.float32(0.0)
+                margin = np.float32(0.0)
+
+            prop_feats.append(
+                np.concatenate([base, np.array([net_clinical, z_score, margin], dtype=np.float32)])
+            )
+
+        p0, p1, p2 = proposed_slots[0], proposed_slots[1], proposed_slots[2]
+        consensus = np.array(
+            [float(p0 == p1), float(p0 == p2), float(p1 == p2)],
+            dtype=np.float32,
+        )
+        return np.concatenate([obs["context_scalars"], *prop_feats, consensus]).astype(np.float32)
 
     @torch.no_grad()
     def select_agent(
@@ -143,7 +190,7 @@ class QualityEvaluatorAgent:
 
         with torch.no_grad():
             for tp, op in zip(self.target_net.parameters(), self.q_net.parameters()):
-                tp.data.mul_(0.99).add_(op.data, alpha=0.01)
+                tp.data.mul_(1.0 - self.tau).add_(op.data, alpha=self.tau)
 
         return float(loss.item())
 

@@ -189,8 +189,10 @@ def evaluate_multiagent_episodes(
         done = False
         steps = 0
         while not done:
-            proposals = [ag.act(obs, epsilon=0.0, deterministic=True)[0] for ag in agents]
-            eval_state = evaluator.encode_proposals(obs, proposals)
+            acts_and_scores = [ag.act(obs, epsilon=0.0, deterministic=True) for ag in agents]
+            proposals = [a for a, _ in acts_and_scores]
+            agent_scores = [s for _, s in acts_and_scores]
+            eval_state = evaluator.encode_proposals(obs, proposals, agent_scores=agent_scores)
             chosen_idx = evaluator.select_agent(eval_state, epsilon=0.0, deterministic=True)
             win_counts[chosen_idx] += 1
             action = proposals[chosen_idx]
@@ -317,9 +319,10 @@ def train_multiagent_system(
     )
     evaluator = QualityEvaluatorAgent(
         num_agents=3,
-        hidden_dim=64,
+        hidden_dim=128,
         lr=cfg.lr_evaluator,
         gamma=cfg.gamma,
+        tau=cfg.tau_target,
         buffer_capacity=cfg.replay_capacity,
         batch_size=cfg.batch_size,
         seed=cfg.seed + 4,
@@ -338,6 +341,7 @@ def train_multiagent_system(
     for ep in range(1, cfg.num_episodes + 1):
         frac = min(1.0, ep / max(1, cfg.eps_decay_episodes))
         eps = cfg.eps_start + frac * (cfg.eps_end - cfg.eps_start)
+        eps_router = max(cfg.eps_end, 0.50 * (1.0 - frac))
 
         obs, _ = train_env.reset()
         done = False
@@ -346,12 +350,14 @@ def train_multiagent_system(
         ep_wins = np.zeros(3, dtype=np.int32)
 
         while not done:
-            # Cada agente codifica su observación y propone un tratamiento
+            # Cada agente codifica su observación y propone un tratamiento + scores
             agent_states = [ag.encode_observation(obs) for ag in agents]
-            proposals = [ag.act(obs, epsilon=eps, deterministic=False)[0] for ag in agents]
+            acts_and_scores = [ag.act(obs, epsilon=eps, deterministic=False) for ag in agents]
+            proposals = [a for a, _ in acts_and_scores]
+            agent_scores = [s for _, s in acts_and_scores]
 
-            eval_state = evaluator.encode_proposals(obs, proposals)
-            chosen_idx = evaluator.select_agent(eval_state, epsilon=eps, deterministic=False)
+            eval_state = evaluator.encode_proposals(obs, proposals, agent_scores=agent_scores)
+            chosen_idx = evaluator.select_agent(eval_state, epsilon=eps_router, deterministic=False)
             ep_wins[chosen_idx] += 1
             chosen_action = proposals[chosen_idx]
 
@@ -383,9 +389,12 @@ def train_multiagent_system(
             context_agent.store_transition(reward=ctx_reward)
 
             # Transición para Evaluador de Calidad (Agente 4)
-            next_proposals = [ag.act(next_obs, epsilon=0.0, deterministic=True)[0] for ag in agents]
-            next_eval_state = evaluator.encode_proposals(next_obs, next_proposals)
-            evaluator.store_transition(eval_state, chosen_idx, reward, next_eval_state, done)
+            next_acts = [ag.act(next_obs, epsilon=0.0, deterministic=True) for ag in agents]
+            next_proposals = [a for a, _ in next_acts]
+            next_scores = [s for _, s in next_acts]
+            next_eval_state = evaluator.encode_proposals(next_obs, next_proposals, agent_scores=next_scores)
+            eval_reward = reward + (0.05 if not info["adverse"] else -0.10)
+            evaluator.store_transition(eval_state, chosen_idx, eval_reward, next_eval_state, done)
             evaluator.update()
 
             obs = next_obs
@@ -460,7 +469,7 @@ def train_multiagent_system(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Entrenamiento Multiagente — Equipo 7")
-    parser.add_argument("--episodes", type=int, default=1200)
+    parser.add_argument("--episodes", type=int, default=1500)
     parser.add_argument("--ae-epochs", type=int, default=12)
     parser.add_argument("--gan-epochs", type=int, default=15)
     parser.add_argument("--seed", type=int, default=42)

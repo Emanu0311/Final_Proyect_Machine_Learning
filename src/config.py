@@ -77,20 +77,20 @@ class ProjectConfig:
     gan_augment_ratio: float = 0.20
 
     # Entrenamiento Multiagente RL (T2 + T3)
-    num_episodes: int = 1200
+    num_episodes: int = 1500
     eval_interval: int = 100
     eval_episodes: int = 200
-    batch_size: int = 64
-    replay_capacity: int = 20_000
+    batch_size: int = 128
+    replay_capacity: int = 25_000
     gamma: float = 0.90
-    lr_dqn: float = 3e-4
-    lr_actor_critic: float = 3e-4
+    lr_dqn: float = 5e-4
+    lr_actor_critic: float = 4e-4
     lr_evaluator: float = 5e-4
     hidden_dim: int = 128
-    tau_target: float = 0.01
+    tau_target: float = 0.02
     eps_start: float = 1.0
-    eps_end: float = 0.05
-    eps_decay_episodes: int = 700
+    eps_end: float = 0.03
+    eps_decay_episodes: int = 600
     entropy_coef: float = 0.02
 
     def to_dict(self) -> dict[str, Any]:

@@ -227,7 +227,7 @@ def run_evaluation(
     )
     context_agent.load_state_dict(ckpt["context_agent"])
 
-    evaluator = QualityEvaluatorAgent(num_agents=3, hidden_dim=64, device=device)
+    evaluator = QualityEvaluatorAgent(num_agents=3, hidden_dim=128, device=device)
     evaluator.load_state_dict(ckpt["quality_evaluator"])
 
     agents = [content_agent, collab_agent, context_agent]
