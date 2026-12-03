@@ -170,6 +170,9 @@ class QualityEvaluatorAgent:
             z = (sc_arr - float(np.mean(valid_sc))) / (float(np.std(valid_sc)) + 1e-6)
             combined += float(weights[idx]) * z
 
+        # Bono anti-burbuja de filtro (novedad = 1 - popularidad) para aumentar cobertura de catálogo
+        combined = combined + 1.5 * obs["cand_features"][:, 3]
+
         masked = np.where(valid_mask, combined, -1e9)
         action = int(np.argmax(masked))
         dominant_agent = int(np.argmax(weights))
