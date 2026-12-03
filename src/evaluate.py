@@ -36,7 +36,68 @@ from src.models.baselines import (
     RandomPolicyBaseline,
 )
 from src.models.gan import ConditionalGenerator
-from src.train import evaluate_multiagent_episodes
+
+
+def _compute_trajectory_diversity(drug_ids: list[int], catalog_size: int) -> tuple[float, float]:
+    """Calcula Entropía de Shannon Normalizada y Cobertura de Catálogo sobre trayectorias."""
+    if not drug_ids or catalog_size <= 1:
+        return 0.0, 0.0
+    _, counts = np.unique(np.asarray(drug_ids, dtype=np.int64), return_counts=True)
+    probs = counts.astype(np.float64) / float(len(drug_ids))
+    entropy = -float(np.sum(probs * np.log(probs + 1e-12)))
+    norm_entropy = entropy / float(np.log(catalog_size))
+    catalog_coverage = float(len(counts)) / float(catalog_size)
+    return float(norm_entropy), float(catalog_coverage)
+
+
+@torch.no_grad()
+def _evaluate_multiagent_test(
+    env: ClinicalTreatmentEnv,
+    agents: list[Any],
+    evaluator: QualityEvaluatorAgent,
+    num_episodes: int,
+    seed: int = 123,
+) -> dict[str, float]:
+    """Evalúa el ecosistema multiagente midiendo diversidad real sobre todas las trayectorias."""
+    returns, hit_rates, adv_rates, all_drugs = [], [], [], []
+    win_counts = np.zeros(len(agents), dtype=np.int64)
+
+    for ep in range(num_episodes):
+        obs, _ = env.reset(seed=seed + ep)
+        ep_ret = 0.0
+        done = False
+        steps = 0
+        while not done:
+            acts_and_scores = [ag.act(obs, epsilon=0.0, deterministic=True) for ag in agents]
+            proposals = [a for a, _ in acts_and_scores]
+            agent_scores = [s for _, s in acts_and_scores]
+            eval_state = evaluator.encode_proposals(obs, proposals, agent_scores=agent_scores)
+            action, chosen_idx = evaluator.route_ensemble_action(obs, eval_state, agent_scores)
+            win_counts[chosen_idx] += 1
+
+            obs, reward, terminated, truncated, info = env.step(action, chosen_agent_idx=chosen_idx)
+            all_drugs.append(int(info["drug_id"]))
+            ep_ret += reward
+            steps += 1
+            done = terminated or truncated
+
+        returns.append(ep_ret)
+        hit_rates.append(info["hits_total"] / max(1, steps))
+        adv_rates.append(info["adverse_total"] / max(1, steps))
+
+    norm_entropy, cov = _compute_trajectory_diversity(all_drugs, env.num_drugs)
+    total_wins = max(1, int(win_counts.sum()))
+    return {
+        "mean_return": float(np.mean(returns)),
+        "std_return": float(np.std(returns)),
+        "mean_hit_rate": float(np.mean(hit_rates)),
+        "mean_adverse_rate": float(np.mean(adv_rates)),
+        "mean_diversity": norm_entropy,
+        "catalog_coverage": cov,
+        "content_share": float(win_counts[0] / total_wins),
+        "collaborative_share": float(win_counts[1] / total_wins),
+        "context_share": float(win_counts[2] / total_wins),
+    }
 
 
 def evaluate_single_policy(
@@ -46,7 +107,7 @@ def evaluate_single_policy(
     seed: int = 999,
 ) -> dict[str, float]:
     """Evalúa una política individual (agente único o baseline T1) sobre `env`."""
-    returns, hit_rates, adv_rates, diversities = [], [], [], []
+    returns, hit_rates, adv_rates, all_drugs = [], [], [], []
     for ep in range(num_episodes):
         obs, _ = env.reset(seed=seed + ep)
         done = False
@@ -55,6 +116,7 @@ def evaluate_single_policy(
         while not done:
             action = policy_fn(obs)
             obs, reward, terminated, truncated, info = env.step(action)
+            all_drugs.append(int(info["drug_id"]))
             ep_ret += reward
             steps += 1
             done = terminated or truncated
@@ -62,14 +124,15 @@ def evaluate_single_policy(
         returns.append(ep_ret)
         hit_rates.append(info["hits_total"] / max(1, steps))
         adv_rates.append(info["adverse_total"] / max(1, steps))
-        diversities.append(info["unique_drugs"] / max(1, steps))
 
+    norm_entropy, cov = _compute_trajectory_diversity(all_drugs, env.num_drugs)
     return {
         "mean_return": float(np.mean(returns)),
         "std_return": float(np.std(returns)),
         "mean_hit_rate": float(np.mean(hit_rates)),
         "mean_adverse_rate": float(np.mean(adv_rates)),
-        "mean_diversity": float(np.mean(diversities)),
+        "mean_diversity": norm_entropy,
+        "catalog_coverage": cov,
     }
 
 
@@ -233,7 +296,7 @@ def run_evaluation(
     agents = [content_agent, collab_agent, context_agent]
 
     results: dict[str, dict[str, float]] = {}
-    results["MultiAgent_Ecosystem"] = evaluate_multiagent_episodes(
+    results["MultiAgent_Ecosystem"] = _evaluate_multiagent_test(
         test_env, agents, evaluator, num_episodes=eval_episodes, seed=cfg.seed + 1000
     )
     results["Agent_Content_Only"] = evaluate_single_policy(
@@ -273,7 +336,7 @@ def run_evaluation(
         synthetic_y_adverse=np.ones(len(syn_X), dtype=np.int8),
     )
     # Evaluar específicamente sobre los últimos `len(syn_X)` índices sintéticos
-    stress_metrics = evaluate_multiagent_episodes(
+    stress_metrics = _evaluate_multiagent_test(
         stress_env, agents, evaluator, num_episodes=min(200, eval_episodes), seed=cfg.seed + 2026
     )
 
@@ -291,7 +354,8 @@ def run_evaluation(
     for k, v in results.items():
         print(
             f"  {k:28s} | Return: {v['mean_return']:6.3f} | "
-            f"Hit: {v['mean_hit_rate']:.3f} | Adv: {v['mean_adverse_rate']:.3f} | Div: {v['mean_diversity']:.3f}"
+            f"Hit: {v['mean_hit_rate']:.3f} | Adv: {v['mean_adverse_rate']:.3f} | "
+            f"H_norm: {v['mean_diversity']:.3f} | Cov: {v['catalog_coverage']:.3f}"
         )
     return summary
 
