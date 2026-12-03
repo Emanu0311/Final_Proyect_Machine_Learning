@@ -46,7 +46,8 @@ Final_Proyect_Machine_Learning/
 │   │   ├── context_agent.py          # Agente 3: Consciente del Contexto (Actor-Critic)
 │   │   └── quality_evaluator_agent.py # Agente 4: Evaluador de Calidad & Coordinador
 │   ├── train.py                      # Ciclo de entrenamiento multiagente (T1–T6)
-│   └── evaluate.py                   # Evaluación integral, ablaciones, robustez GAN y figuras
+│   ├── evaluate.py                   # Evaluación integral, robustez GAN y figuras
+│   └── ablation.py                   # Estudio de ablación (sin Router RL / sin GAN / sin AE / sin RL)
 ├── notebooks/
 │   └── colab_training.ipynb          # Notebook listo para entrenar en Google Colab (GPU T4)
 ├── tests/
@@ -76,6 +77,9 @@ python -m src.train --episodes 1200 --ae-epochs 12 --gan-epochs 15 --seed 42
 
 # 3. Evaluar en el conjunto de prueba reservado y generar figuras
 python -m src.evaluate --episodes 300
+
+# 4. Ejecutar estudio de ablación (sin Router RL, sin cGAN T5, sin AE T4, sin RL T1)
+python -m src.ablation --episodes 1200 --eval-episodes 300
 ```
 
 ### Ejecución en Google Colab (Recomendado para GPU T4)
